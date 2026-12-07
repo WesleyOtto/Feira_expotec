@@ -28,7 +28,6 @@ if (!in_array($anoSelecionado, $anosDisponiveis, true)) {
     rsort($anosDisponiveis);
 }
 
-// Ordem exata solicitada: Usuários -> Projetos -> Atribuir Banca -> Critérios -> Status da Banca
 $abasPermitidas = ['usuarios', 'projetos', 'atribuicoes', 'criterios', 'status_bancas'];
 $abaAtiva = (string) ($_REQUEST['aba'] ?? 'usuarios');
 if (!in_array($abaAtiva, $abasPermitidas, true)) {
@@ -119,6 +118,109 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $projetoModel->definirProjetosDoAvaliador($usuarioAvaliador, $projetosMarcados, $anoSelecionado);
                 $mensagem = 'Atribuições do avaliador atualizadas com sucesso!';
+                break;
+
+            // --- RESET DE AVALIAÇÕES (COM AVISO AO AVALIADOR) ---
+            case 'resetar_avaliacoes_ano':
+                $confirmacaoTexto = mb_strtoupper(trim((string) ($_POST['confirmacao_zerar'] ?? '')), 'UTF-8');
+                if ($confirmacaoTexto !== 'ZERAR') {
+                    throw new RuntimeException('Digite exatamente a palavra ZERAR para confirmar a exclusão das avaliações.');
+                }
+
+                // Busca primeiro todos os pares (projeto_id, usuario_avaliador) que tinham notas neste ano
+                $stmtBuscar = $pdo->prepare(
+                    'SELECT DISTINCT a.projeto_id, TRIM(a.usuario_avaliador) AS usuario_avaliador
+                     FROM avaliacoes a
+                     INNER JOIN projetos p ON p.id = a.projeto_id
+                     WHERE p.ano = :ano'
+                );
+                $stmtBuscar->execute(['ano' => $anoSelecionado]);
+                $paresAvaliados = $stmtBuscar->fetchAll(PDO::FETCH_ASSOC);
+
+                if (!empty($paresAvaliados)) {
+                    $stmtInsReset = $pdo->prepare(
+                        'INSERT INTO avaliacoes_resetadas (projeto_id, usuario_avaliador, criado_em)
+                         VALUES (:pid, :avaliador, NOW())
+                         ON DUPLICATE KEY UPDATE criado_em = NOW()'
+                    );
+                    foreach ($paresAvaliados as $par) {
+                        $stmtInsReset->execute([
+                            'pid'       => (int) $par['projeto_id'],
+                            'avaliador' => (string) $par['usuario_avaliador'],
+                        ]);
+                    }
+                }
+
+                $stmtDelAno = $pdo->prepare(
+                    'DELETE a FROM avaliacoes a
+                     INNER JOIN projetos p ON p.id = a.projeto_id
+                     WHERE p.ano = :ano'
+                );
+                $stmtDelAno->execute(['ano' => $anoSelecionado]);
+                $qtdRemovidas   = $stmtDelAno->rowCount();
+                $qtdNotificados = count($paresAvaliados);
+                $mensagem = "Avaliações da EXPOTEC {$anoSelecionado} resetadas ({$qtdRemovidas} nota(s) excluída(s) e {$qtdNotificados} avaliação(ões) marcada(s) para reenvio).";
+                break;
+
+            case 'resetar_avaliacoes_projeto':
+                $projetoId = (int) ($_POST['projeto_id'] ?? 0);
+                if ($projetoId <= 0) {
+                    throw new RuntimeException('Projeto inválido para resetar avaliações.');
+                }
+
+                $stmtBuscarProj = $pdo->prepare(
+                    'SELECT DISTINCT TRIM(usuario_avaliador) AS usuario_avaliador
+                     FROM avaliacoes
+                     WHERE projeto_id = :pid'
+                );
+                $stmtBuscarProj->execute(['pid' => $projetoId]);
+                $avaliadoresProj = $stmtBuscarProj->fetchAll(PDO::FETCH_COLUMN);
+
+                if (!empty($avaliadoresProj)) {
+                    $stmtInsResetProj = $pdo->prepare(
+                        'INSERT INTO avaliacoes_resetadas (projeto_id, usuario_avaliador, criado_em)
+                         VALUES (:pid, :avaliador, NOW())
+                         ON DUPLICATE KEY UPDATE criado_em = NOW()'
+                    );
+                    foreach ($avaliadoresProj as $uAvProj) {
+                        $stmtInsResetProj->execute([
+                            'pid'       => $projetoId,
+                            'avaliador' => (string) $uAvProj,
+                        ]);
+                    }
+                }
+
+                $stmtDelProj = $pdo->prepare('DELETE FROM avaliacoes WHERE projeto_id = :pid');
+                $stmtDelProj->execute(['pid' => $projetoId]);
+                $mensagem = 'Todas as avaliações deste projeto foram zeradas e os avaliadores foram notificados.';
+                break;
+
+            case 'resetar_avaliacao_individual':
+                $projetoId        = (int) ($_POST['projeto_id'] ?? 0);
+                $usuarioAvaliador = trim((string) ($_POST['usuario_avaliador'] ?? ''));
+
+                if ($projetoId <= 0 || $usuarioAvaliador === '') {
+                    throw new RuntimeException('Dados inválidos para resetar a avaliação individual.');
+                }
+
+                $pdo->prepare(
+                    'INSERT INTO avaliacoes_resetadas (projeto_id, usuario_avaliador, criado_em)
+                     VALUES (:pid, :avaliador, NOW())
+                     ON DUPLICATE KEY UPDATE criado_em = NOW()'
+                )->execute([
+                    'pid'       => $projetoId,
+                    'avaliador' => $usuarioAvaliador,
+                ]);
+
+                $stmtDelInd = $pdo->prepare(
+                    'DELETE FROM avaliacoes
+                     WHERE projeto_id = :pid AND TRIM(usuario_avaliador) = :avaliador'
+                );
+                $stmtDelInd->execute([
+                    'pid'       => $projetoId,
+                    'avaliador' => $usuarioAvaliador,
+                ]);
+                $mensagem = 'Avaliação zerada! Um alerta de reenvio aparecerá no painel do avaliador.';
                 break;
 
             // --- CRITÉRIOS (Média Aritmética: peso padrão = 1.0) ---
@@ -277,7 +379,45 @@ foreach ($stmtVinc->fetchAll(PDO::FETCH_ASSOC) as $v) {
     $uAv = (string) $v['usuario_avaliador'];
     $pid = (int) $v['projeto_id'];
     $vinculosPorAvaliador[$uAv][]  = $pid;
-    $avaliadoresPorProjeto[$pid][] = (string) $v['nome_avaliador'];
+    $avaliadoresPorProjeto[$pid][] = [
+        'usuario' => $uAv,
+        'nome'    => (string) $v['nome_avaliador'],
+    ];
+}
+
+// Mapeia quais avaliadores já lançaram nota por projeto (para permitir reset individual)
+$avaliadoresQueJaAvaliaram = [];
+$stmtQuemAvaliou = $pdo->prepare(
+    'SELECT DISTINCT a.projeto_id, a.usuario_avaliador
+     FROM avaliacoes a
+     INNER JOIN projetos p ON p.id = a.projeto_id
+     WHERE p.ano = :ano'
+);
+$stmtQuemAvaliou->execute(['ano' => $anoSelecionado]);
+
+foreach ($stmtQuemAvaliou->fetchAll(PDO::FETCH_ASSOC) as $qa) {
+    $pid = (int) $qa['projeto_id'];
+    $uAv = (string) $qa['usuario_avaliador'];
+    $avaliadoresQueJaAvaliaram[$pid][$uAv] = true;
+}
+
+// Conta quantas avaliações (bancas) já têm notas lançadas por projeto neste ano
+$avaliacoesPorProjeto = [];
+$totalNotasLancadasAno = 0;
+
+$stmtAvalAno = $pdo->prepare(
+    'SELECT a.projeto_id, COUNT(DISTINCT a.usuario_avaliador) AS qtd_avaliadores, COUNT(*) AS qtd_notas
+     FROM avaliacoes a
+     INNER JOIN projetos p ON p.id = a.projeto_id
+     WHERE p.ano = :ano
+     GROUP BY a.projeto_id'
+);
+$stmtAvalAno->execute(['ano' => $anoSelecionado]);
+
+foreach ($stmtAvalAno->fetchAll(PDO::FETCH_ASSOC) as $rowAv) {
+    $pid = (int) $rowAv['projeto_id'];
+    $avaliacoesPorProjeto[$pid] = (int) $rowAv['qtd_avaliadores'];
+    $totalNotasLancadasAno += (int) $rowAv['qtd_notas'];
 }
 
 $totalProjetosComBanca = 0;

@@ -1,190 +1,205 @@
 <?php
 // Parcial carregado por admin.php (aba: status_bancas)
 ?>
+<div class="row g-2 g-md-3 mb-3">
+  <div class="col-4">
+    <div class="card border-0 shadow-sm text-center p-2 p-md-3">
+      <div class="small text-muted fw-semibold">Total de Projetos</div>
+      <div class="fs-4 fw-bold text-primary"><?= count($projetosAno) ?></div>
+    </div>
+  </div>
+  <div class="col-4">
+    <div class="card border-0 shadow-sm text-center p-2 p-md-3">
+      <div class="small text-muted fw-semibold">Com Banca Definida</div>
+      <div class="fs-4 fw-bold text-success"><?= $totalProjetosComBanca ?></div>
+    </div>
+  </div>
+  <div class="col-4">
+    <div class="card border-0 shadow-sm text-center p-2 p-md-3">
+      <div class="small text-muted fw-semibold">Sem Avaliador</div>
+      <div class="fs-4 fw-bold text-danger"><?= $totalProjetosSemBanca ?></div>
+    </div>
+  </div>
+</div>
+
 <div class="card shadow-sm">
   <div class="card-body p-3 p-md-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+      <h2 class="h6 fw-bold mb-0">
+        <i class="bi bi-clipboard2-check-fill text-primary me-2"></i>Cobertura de Avaliadores por Projeto (EXPOTEC <?= (int) $anoSelecionado ?>)
+      </h2>
 
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2 mb-3">
-      <div>
-        <h2 class="h5 fw-bold mb-1">
-          <i class="bi bi-clipboard2-check-fill text-primary me-2"></i>Conferência de Projetos com e sem Avaliadores (EXPOTEC <?= (int) $anoSelecionado ?>)
-        </h2>
-        <p class="text-muted small mb-0">
-          Verifique quais equipes já possuem banca formada e quais ainda estão sem nenhum avaliador vinculado.
-        </p>
-      </div>
       <div class="d-flex flex-wrap gap-2">
-        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-2">
-          <i class="bi bi-check-circle-fill me-1"></i>Com Avaliador: <?= (int) $totalProjetosComBanca ?>
-        </span>
-        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-2">
-          <i class="bi bi-exclamation-triangle-fill me-1"></i>Sem Avaliador: <?= (int) $totalProjetosSemBanca ?>
-        </span>
-      </div>
-    </div>
-
-    <div class="row g-2 mb-3 bg-light p-2 rounded-3 border">
-      <div class="col-12 col-md-4">
-        <label for="filtroStatusBancaAdmin" class="form-label small fw-semibold mb-1">Filtrar por Situação</label>
-        <select id="filtroStatusBancaAdmin" class="form-select form-select-sm">
-          <option value="todos">Todos os Projetos (<?= count($projetosAno) ?>)</option>
-          <option value="sem_avaliador">Somente Sem Avaliador (<?= (int) $totalProjetosSemBanca ?>)</option>
-          <option value="com_avaliador">Somente Com Avaliador (<?= (int) $totalProjetosComBanca ?>)</option>
-        </select>
-      </div>
-
-      <div class="col-12 col-md-4">
-        <label for="filtroCursoBancaAdmin" class="form-label small fw-semibold mb-1">Filtrar por Curso / Categoria</label>
-        <select id="filtroCursoBancaAdmin" class="form-select form-select-sm">
+        <select id="filtroCursoCobertura" class="form-select form-select-sm" style="width: auto;">
           <option value="todos">Todos os Cursos</option>
           <?php foreach ($cursos as $c): ?>
             <option value="<?= (int) $c['id'] ?>"><?= e($c['nome']) ?></option>
           <?php endforeach; ?>
-          <option value="0">Sem Categoria</option>
+          <option value="0">Sem categoria definida</option>
         </select>
-      </div>
 
-      <div class="col-12 col-md-4">
-        <label for="filtroTextoBancaAdmin" class="form-label small fw-semibold mb-1">Buscar Equipe, Projeto ou Avaliador</label>
-        <div class="input-group input-group-sm">
-          <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-          <input type="search" id="filtroTextoBancaAdmin" class="form-control" placeholder="Ex: Grupo 01 ou avaliador...">
-        </div>
-      </div>
-    </div>
+        <select id="filtroStatusCobertura" class="form-select form-select-sm" style="width: auto;">
+          <option value="todos">Todos os Projetos</option>
+          <option value="sem_banca">Sem Nenhum Avaliador (<?= $totalProjetosSemBanca ?>)</option>
+          <option value="com_banca">Com Avaliador Atribuído (<?= $totalProjetosComBanca ?>)</option>
+        </select>
 
-    <div class="d-flex justify-content-between align-items-center mb-2">
-      <span class="small text-muted" id="contadorFiltradoBancas">
-        Exibindo <?= count($projetosAno) ?> de <?= count($projetosAno) ?> projeto(s)
-      </span>
+        <input type="search" id="filtroBuscaCobertura" class="form-control form-control-sm" style="max-width: 230px;" placeholder="Buscar projeto ou avaliador...">
+
+        <button type="button"
+                class="btn btn-outline-danger btn-sm fw-semibold"
+                data-bs-toggle="modal"
+                data-bs-target="#modalResetarAvaliacoes"
+                <?= $totalNotasLancadasAno === 0 ? 'disabled' : '' ?>
+                title="Excluir todas as avaliações lançadas neste ano">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Resetar Avaliações (<?= count($avaliacoesPorProjeto) ?>)
+        </button>
+      </div>
     </div>
 
     <?php if (empty($projetosAno)): ?>
-      <p class="text-muted small mb-0">Nenhum projeto cadastrado para a EXPOTEC <?= (int) $anoSelecionado ?>.</p>
+      <p class="text-muted small mb-0">Nenhum projeto cadastrado neste ano.</p>
     <?php else: ?>
-      <div class="lista-projetos-scroll d-none d-md-block">
-        <table class="table table-hover align-middle mb-0">
+      <div class="lista-projetos-scroll">
+        <table class="table table-sm table-hover align-middle mb-0" id="tabelaCoberturaBancas">
           <thead>
             <tr>
-              <th style="width: 165px;">Status</th>
-              <th>Equipe / Projeto</th>
               <th>Curso</th>
-              <th>Avaliadores Atribuídos</th>
-              <th class="text-end" style="width: 115px;">Ação</th>
+              <th>Projeto / Equipe</th>
+              <th>Avaliadores Vinculados</th>
+              <th class="text-center">Avaliações</th>
+              <th class="text-end">Ações</th>
             </tr>
           </thead>
           <tbody>
-            <?php foreach ($projetosAno as $proj): ?>
+            <?php foreach ($projetosAno as $p): ?>
               <?php
-                $pid          = (int) $proj['id'];
-                $cid          = (int) ($proj['curso_id'] ?? 0);
-                $banca        = $avaliadoresPorProjeto[$pid] ?? [];
-                $temAvaliador = count($banca) > 0;
-                $statusKey    = $temAvaliador ? 'com_avaliador' : 'sem_avaliador';
-                $textoBusca   = $proj['equipe'] . ' ' . $proj['titulo'] . ' ' . $proj['curso_nome'] . ' ' . implode(' ', $banca);
+                $pid = (int) $p['id'];
+                $cursoIdProj = (int) ($p['curso_id'] ?? 0);
+                $avs = $avaliadoresPorProjeto[$pid] ?? [];
+                $temBanca = !empty($avs);
+                $qtdAvaliacoesProj = $avaliacoesPorProjeto[$pid] ?? 0;
+                $nomesAvsBusca = array_map(static fn($item) => is_array($item) ? (string) $item['nome'] : (string) $item, $avs);
+                $busca = $p['curso_nome'] . ' ' . $p['titulo'] . ' ' . $p['equipe'] . ' ' . implode(' ', $nomesAvsBusca);
               ?>
-              <tr class="linha-status-banca-desk <?= !$temAvaliador ? 'table-danger' : '' ?>"
-                  data-status="<?= $statusKey ?>"
-                  data-curso-id="<?= $cid ?>"
-                  data-busca="<?= e($textoBusca) ?>">
+              <tr data-curso-id="<?= $cursoIdProj ?>"
+                  data-cobertura="<?= $temBanca ? 'com_banca' : 'sem_banca' ?>"
+                  data-busca="<?= e($busca) ?>">
+                <td class="small text-muted"><?= e($p['curso_nome']) ?></td>
                 <td>
-                  <?php if ($temAvaliador): ?>
-                    <span class="badge bg-success">
-                      <i class="bi bi-check-circle-fill me-1"></i>Atribuído (<?= count($banca) ?>)
-                    </span>
-                  <?php else: ?>
-                    <span class="badge bg-danger">
-                      <i class="bi bi-exclamation-circle-fill me-1"></i>Sem Avaliador
-                    </span>
-                  <?php endif; ?>
+                  <div class="fw-semibold small text-break"><?= e($p['titulo']) ?></div>
+                  <div class="text-muted small text-break"><?= e($p['equipe']) ?></div>
                 </td>
                 <td>
-                  <div class="fw-semibold small text-break"><?= e($proj['equipe']) ?></div>
-                  <div class="small text-muted text-break"><?= e($proj['titulo']) ?></div>
-                </td>
-                <td>
-                  <span class="badge bg-light text-dark border text-wrap text-start"><?= e($proj['curso_nome']) ?></span>
-                </td>
-                <td>
-                  <?php if ($temAvaliador): ?>
-                    <?php foreach ($banca as $nomeAv): ?>
+                  <?php if ($temBanca): ?>
+                    <?php foreach ($avs as $avItem): ?>
+                      <?php
+                        $uAvItem    = is_array($avItem) ? (string) $avItem['usuario'] : '';
+                        $nomeAvItem = is_array($avItem) ? (string) $avItem['nome'] : (string) $avItem;
+                        $jaLancou   = $uAvItem !== '' && !empty($avaliadoresQueJaAvaliaram[$pid][$uAvItem]);
+                      ?>
                       <span class="chip-avaliador-banca">
-                        <i class="bi bi-person-check-fill"></i>
-                        <?= e($nomeAv) ?>
+                        <?= e($nomeAvItem) ?>
+                        <?php if ($jaLancou): ?>
+                          <span class="text-success" title="Já lançou nota"><i class="bi bi-check-circle-fill"></i></span>
+                          <form method="POST"
+                                class="d-inline m-0 p-0"
+                                onsubmit="return confirm('Resetar APENAS a avaliação de <?= e(addslashes($nomeAvItem)) ?> neste projeto?');">
+                            <?= campoCsrf() ?>
+                            <input type="hidden" name="acao" value="resetar_avaliacao_individual">
+                            <input type="hidden" name="ano" value="<?= (int) $anoSelecionado ?>">
+                            <input type="hidden" name="aba" value="status_bancas">
+                            <input type="hidden" name="projeto_id" value="<?= $pid ?>">
+                            <input type="hidden" name="usuario_avaliador" value="<?= e($uAvItem) ?>">
+                            <button type="submit"
+                                    class="btn btn-link text-danger p-0 ms-1 border-0 lh-1"
+                                    style="font-size: 0.78rem;"
+                                    title="Zerar nota somente deste avaliador">
+                              <i class="bi bi-x-circle-fill"></i>
+                            </button>
+                          </form>
+                        <?php endif; ?>
                       </span>
                     <?php endforeach; ?>
                   <?php else: ?>
-                    <span class="small text-danger fw-semibold fst-italic">Nenhum avaliador vinculado</span>
+                    <span class="badge bg-danger-subtle text-danger">Nenhum avaliador vinculado</span>
+                  <?php endif; ?>
+                </td>
+                <td class="text-center">
+                  <?php if ($qtdAvaliacoesProj > 0): ?>
+                    <span class="badge bg-success-subtle text-success"><?= $qtdAvaliacoesProj ?> avaliada(s)</span>
+                  <?php else: ?>
+                    <span class="badge bg-light text-muted border">0</span>
                   <?php endif; ?>
                 </td>
                 <td class="text-end">
-                  <a href="admin.php?ano=<?= (int) $anoSelecionado ?>&aba=atribuicoes" class="btn btn-outline-primary btn-sm py-0 px-2">
-                    <i class="bi bi-plus-lg me-1"></i>Atribuir
-                  </a>
+                  <?php if ($qtdAvaliacoesProj > 0): ?>
+                    <form method="POST"
+                          class="d-inline"
+                          onsubmit="return confirm('Tem certeza que deseja EXCLUIR TODAS as notas lançadas para o projeto \'<?= e(addslashes($p['titulo'])) ?>\'?');">
+                      <?= campoCsrf() ?>
+                      <input type="hidden" name="acao" value="resetar_avaliacoes_projeto">
+                      <input type="hidden" name="ano" value="<?= (int) $anoSelecionado ?>">
+                      <input type="hidden" name="aba" value="status_bancas">
+                      <input type="hidden" name="projeto_id" value="<?= $pid ?>">
+                      <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Resetar todas as notas deste projeto">
+                        <i class="bi bi-eraser-fill"></i>
+                      </button>
+                    </form>
+                  <?php endif; ?>
                 </td>
               </tr>
             <?php endforeach; ?>
           </tbody>
         </table>
       </div>
-
-      <div class="lista-projetos-scroll p-2 d-md-none">
-        <?php foreach ($projetosAno as $proj): ?>
-          <?php
-            $pid          = (int) $proj['id'];
-            $cid          = (int) ($proj['curso_id'] ?? 0);
-            $banca        = $avaliadoresPorProjeto[$pid] ?? [];
-            $temAvaliador = count($banca) > 0;
-            $statusKey    = $temAvaliador ? 'com_avaliador' : 'sem_avaliador';
-            $textoBusca   = $proj['equipe'] . ' ' . $proj['titulo'] . ' ' . $proj['curso_nome'] . ' ' . implode(' ', $banca);
-          ?>
-          <div class="p-2 mb-2 border rounded-3 linha-status-banca-mob <?= !$temAvaliador ? 'bg-danger-subtle border-danger-subtle' : 'bg-white' ?>"
-               data-status="<?= $statusKey ?>"
-               data-curso-id="<?= $cid ?>"
-               data-busca="<?= e($textoBusca) ?>">
-            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
-              <?php if ($temAvaliador): ?>
-                <span class="badge bg-success">
-                  <i class="bi bi-check-circle-fill me-1"></i>Atribuído (<?= count($banca) ?>)
-                </span>
-              <?php else: ?>
-                <span class="badge bg-danger">
-                  <i class="bi bi-exclamation-circle-fill me-1"></i>Sem Avaliador
-                </span>
-              <?php endif; ?>
-
-              <a href="admin.php?ano=<?= (int) $anoSelecionado ?>&aba=atribuicoes" class="btn btn-outline-primary btn-sm py-0 px-2">
-                <i class="bi bi-plus-lg me-1"></i>Atribuir
-              </a>
-            </div>
-
-            <div class="fw-semibold small text-dark text-break"><?= e($proj['equipe']) ?></div>
-            <div class="small text-muted text-break mb-1"><?= e($proj['titulo']) ?></div>
-            <div class="small mb-1">
-              <span class="badge bg-light text-dark border"><?= e($proj['curso_nome']) ?></span>
-            </div>
-
-            <?php if ($temAvaliador): ?>
-              <div>
-                <?php foreach ($banca as $nomeAv): ?>
-                  <span class="chip-avaliador-banca">
-                    <i class="bi bi-person-check-fill"></i>
-                    <?= e($nomeAv) ?>
-                  </span>
-                <?php endforeach; ?>
-              </div>
-            <?php else: ?>
-              <div class="small text-danger fw-semibold fst-italic">Nenhum avaliador vinculado</div>
-            <?php endif; ?>
-          </div>
-        <?php endforeach; ?>
-      </div>
-
-      <div id="avisoVazioStatusBancas" class="alert alert-light border text-muted small text-center mt-3 d-none mb-0">
-        Nenhum projeto encontrado com os filtros selecionados.
-      </div>
     <?php endif; ?>
+  </div>
+</div>
 
+<!-- MODAL: RESETAR TODAS AS AVALIAÇÕES DO ANO (DUPLA CONFIRMAÇÃO) -->
+<div class="modal fade" id="modalResetarAvaliacoes" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="POST"
+          class="modal-content border-0 shadow"
+          onsubmit="return confirm('ATENÇÃO: Todas as notas da EXPOTEC <?= (int) $anoSelecionado ?> serão excluídas permanentemente. Deseja continuar?');">
+      <?= campoCsrf() ?>
+      <div class="modal-header bg-danger text-white">
+        <h3 class="modal-title h6 fw-bold mb-0">
+          <i class="bi bi-exclamation-triangle-fill me-2"></i>Resetar Todas as Avaliações (EXPOTEC <?= (int) $anoSelecionado ?>)
+        </h3>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" name="acao" value="resetar_avaliacoes_ano">
+        <input type="hidden" name="ano" value="<?= (int) $anoSelecionado ?>">
+        <input type="hidden" name="aba" value="status_bancas">
+
+        <p class="small text-dark mb-2">
+          Esta ação apagará <strong>todas as notas e pareceres</strong> lançados na edição <strong><?= (int) $anoSelecionado ?></strong> (ideal para limpar após testes).
+        </p>
+        <p class="small text-muted mb-3">
+          Os usuários, cursos, projetos e critérios cadastrados <strong>não serão afetados</strong>.
+        </p>
+
+        <label for="inputConfirmacaoZerar" class="form-label small fw-bold text-danger">
+          Digite <code>ZERAR</code> abaixo para liberar o botão:
+        </label>
+        <input type="text"
+               name="confirmacao_zerar"
+               id="inputConfirmacaoZerar"
+               class="form-control form-control-sm"
+               placeholder="ZERAR"
+               autocomplete="off"
+               required>
+      </div>
+      <div class="modal-footer bg-light">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" id="btnConfirmarResetAno" class="btn btn-danger btn-sm fw-semibold" disabled>
+          <i class="bi bi-trash3-fill me-1"></i>Excluir Todas as Avaliações
+        </button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -194,47 +209,34 @@
     return (str || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
-  const selectStatusBanca = document.getElementById('filtroStatusBancaAdmin');
-  const selectCursoBanca  = document.getElementById('filtroCursoBancaAdmin');
-  const inputTextoBanca   = document.getElementById('filtroTextoBancaAdmin');
-  const linhasDesk        = Array.from(document.querySelectorAll('.linha-status-banca-desk'));
-  const cardsMob          = Array.from(document.querySelectorAll('.linha-status-banca-mob'));
-  const contadorBancas    = document.getElementById('contadorFiltradoBancas');
-  const avisoVazioBancas  = document.getElementById('avisoVazioStatusBancas');
-  const totalGeral        = linhasDesk.length;
+  const selCur = document.getElementById('filtroCursoCobertura');
+  const selCob = document.getElementById('filtroStatusCobertura');
+  const inpCob = document.getElementById('filtroBuscaCobertura');
 
-  function filtrarStatusBancas() {
-    if (totalGeral === 0) return;
+  function filtrarCobertura() {
+    const cr = selCur?.value || 'todos';
+    const st = selCob?.value || 'todos';
+    const tx = normalizar(inpCob?.value || '');
 
-    const statusFiltro = selectStatusBanca?.value || 'todos';
-    const cursoFiltro  = selectCursoBanca?.value || 'todos';
-    const textoFiltro  = normalizar(inputTextoBanca?.value || '');
-    let visiveis = 0;
-
-    linhasDesk.forEach((tr, idx) => {
-      const statusLinha = tr.dataset.status || '';
-      const cursoLinha  = tr.dataset.cursoId || '0';
-      const textoLinha  = normalizar(tr.dataset.busca || '');
-
-      const exibir = (statusFiltro === 'todos' || statusFiltro === statusLinha)
-                  && (cursoFiltro === 'todos' || cursoFiltro === cursoLinha)
-                  && (textoFiltro === '' || textoLinha.includes(textoFiltro));
-
-      tr.classList.toggle('d-none', !exibir);
-      if (cardsMob[idx]) {
-        cardsMob[idx].classList.toggle('d-none', !exibir);
-      }
-      if (exibir) visiveis++;
+    document.querySelectorAll('#tabelaCoberturaBancas tbody tr').forEach((tr) => {
+      const ok = (cr === 'todos' || cr === tr.dataset.cursoId)
+              && (st === 'todos' || st === tr.dataset.cobertura)
+              && (tx === '' || normalizar(tr.dataset.busca).includes(tx));
+      tr.classList.toggle('d-none', !ok);
     });
-
-    if (contadorBancas) {
-      contadorBancas.textContent = `Exibindo ${visiveis} de ${totalGeral} projeto(s)`;
-    }
-    avisoVazioBancas?.classList.toggle('d-none', visiveis > 0);
   }
 
-  selectStatusBanca?.addEventListener('change', filtrarStatusBancas);
-  selectCursoBanca?.addEventListener('change', filtrarStatusBancas);
-  inputTextoBanca?.addEventListener('input', filtrarStatusBancas);
+  selCur?.addEventListener('change', filtrarCobertura);
+  selCob?.addEventListener('change', filtrarCobertura);
+  inpCob?.addEventListener('input', filtrarCobertura);
+
+  // Libera botão de reset geral apenas quando digitar ZERAR
+  const inpZerar = document.getElementById('inputConfirmacaoZerar');
+  const btnZerar = document.getElementById('btnConfirmarResetAno');
+  inpZerar?.addEventListener('input', () => {
+    if (btnZerar) {
+      btnZerar.disabled = inpZerar.value.trim().toUpperCase() !== 'ZERAR';
+    }
+  });
 })();
 </script>

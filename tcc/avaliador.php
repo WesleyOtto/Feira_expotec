@@ -7,6 +7,10 @@ require_once __DIR__ . '/Classes/Avaliacao.php';
 
 Usuario::exigirPerfil('avaliador');
 
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
+
 $usuarioLogado = (string) $_SESSION['usuario'];
 $nomeLogado    = (string) ($_SESSION['nome'] ?? $usuarioLogado);
 $logoPath      = obterLogoInstitucional();
@@ -18,7 +22,7 @@ $avaliacaoModel = new Avaliacao($pdo);
 $anoAtual        = (int) date('Y');
 $anosDisponiveis = obterAnosDisponiveis($pdo);
 
-$anoSelecionado = isset($_GET['ano']) ? (int) $_GET['ano'] : $anoAtual;
+$anoSelecionado = isset($_REQUEST['ano']) ? (int) $_REQUEST['ano'] : $anoAtual;
 if ($anoSelecionado <= 2000) {
     $anoSelecionado = $anoAtual;
 }
@@ -30,13 +34,27 @@ if (!in_array($anoSelecionado, $anosDisponiveis, true)) {
 $mensagem   = '';
 $tipoAlerta = 'success';
 
+// Recupera mensagem flash após redirecionamento PRG
+if (!empty($_SESSION['flash_aval_msg'])) {
+    $mensagem   = (string) $_SESSION['flash_aval_msg'];
+    $tipoAlerta = (string) ($_SESSION['flash_aval_tipo'] ?? 'success');
+    unset($_SESSION['flash_aval_msg'], $_SESSION['flash_aval_tipo']);
+}
+
 // Carrega critérios da edição
 $criterios = $criterioModel->listarTodos($anoSelecionado);
 
-// Processa gravação definitiva após a etapa de revisão
+// Processa gravação definitiva após a etapa de revisão (com redirecionamento PRG para evitar reenvio no F5)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'confirmar_avaliacao') {
     try {
         validarCsrf();
+
+        $stmtAtivo = $pdo->prepare('SELECT ativo FROM login WHERE usuario = ? LIMIT 1');
+        $stmtAtivo->execute([$usuarioLogado]);
+        $statusAval = $stmtAtivo->fetchColumn();
+        if ($statusAval !== false && (int) $statusAval !== 1) {
+            throw new RuntimeException('Seu acesso de avaliador está inativo. Procure a coordenação.');
+        }
 
         $projetoId  = (int) ($_POST['projeto_id'] ?? 0);
         $notasPost  = $_POST['notas'] ?? [];
@@ -50,7 +68,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'confirm
             throw new RuntimeException('Não há critérios cadastrados para esta edição.');
         }
 
-        // Confirma que o projeto pertence à banca deste avaliador no ano selecionado
         $idsPermitidos = $projetoModel->buscarIdsAtribuidos($usuarioLogado, $anoSelecionado);
         if (!in_array($projetoId, $idsPermitidos, true)) {
             throw new RuntimeException('Você não está vinculado à banca deste projeto.');
@@ -91,9 +108,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'confirm
                 }
             }
 
+            $pdo->prepare('DELETE FROM avaliacoes_resetadas WHERE projeto_id = ? AND LOWER(TRIM(usuario_avaliador)) = LOWER(TRIM(?))')
+                ->execute([$projetoId, $usuarioLogado]);
+
             $pdo->commit();
-            $mensagem   = 'Avaliação registrada com sucesso!';
-            $tipoAlerta = 'success';
+
+            $_SESSION['flash_aval_msg']  = 'Avaliação registrada com sucesso!';
+            $_SESSION['flash_aval_tipo'] = 'success';
+            header('Location: avaliador.php?ano=' . (int) $anoSelecionado);
+            exit;
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -101,17 +124,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'confirm
             throw $e;
         }
     } catch (RuntimeException $e) {
-        $mensagem   = $e->getMessage();
-        $tipoAlerta = 'danger';
+        $_SESSION['flash_aval_msg']  = $e->getMessage();
+        $_SESSION['flash_aval_tipo'] = 'danger';
+        header('Location: avaliador.php?ano=' . (int) $anoSelecionado);
+        exit;
     } catch (Throwable $e) {
         error_log('Erro ao salvar avaliação: ' . $e->getMessage());
-        $mensagem   = 'Erro interno ao salvar avaliação. Tente novamente.';
-        $tipoAlerta = 'danger';
+        $_SESSION['flash_aval_msg']  = 'Erro interno ao salvar avaliação. Tente novamente.';
+        $_SESSION['flash_aval_tipo'] = 'danger';
+        header('Location: avaliador.php?ano=' . (int) $anoSelecionado);
+        exit;
     }
 }
 
 // Carrega projetos atribuídos ao avaliador no ano selecionado
 $projetosBanca = $projetoModel->listarPorAvaliador($usuarioLogado, $anoSelecionado);
+
+// Verifica se há projetos com solicitação de reavaliação pela coordenação
+$projetosResetadosMap = [];
+$projetosResetadosLista = [];
+if (!empty($projetosBanca)) {
+    $idsProj = array_map(static fn($p) => (int) $p['id'], $projetosBanca);
+    $placeholders = implode(',', array_fill(0, count($idsProj), '?'));
+
+    $stmtRes = $pdo->prepare(
+        "SELECT DISTINCT ar.projeto_id
+         FROM avaliacoes_resetadas ar
+         WHERE LOWER(TRIM(ar.usuario_avaliador)) = LOWER(TRIM(?))
+           AND ar.projeto_id IN ({$placeholders})"
+    );
+    $stmtRes->execute(array_merge([$usuarioLogado], $idsProj));
+
+    foreach ($stmtRes->fetchAll(PDO::FETCH_COLUMN) as $pidRes) {
+        $projetosResetadosMap[(int) $pidRes] = true;
+    }
+
+    foreach ($projetosBanca as $p) {
+        if (!empty($projetosResetadosMap[(int) $p['id']])) {
+            $projetosResetadosLista[] = $p;
+        }
+    }
+}
 
 // Carrega notas e comentários já salvos pelo avaliador nesses projetos
 $notasSalvasPorProjeto = [];
@@ -218,6 +271,9 @@ asort($cursosBanca);
     .card-projeto.pendente {
       border-left-color: #f59e0b;
     }
+    .card-projeto.reavaliar {
+      border-left-color: #dc2626;
+    }
     .card-projeto.avaliado {
       border-left-color: #16a34a;
     }
@@ -294,6 +350,23 @@ asort($cursosBanca);
     </div>
   <?php endif; ?>
 
+  <?php if (!empty($projetosResetadosLista)): ?>
+    <div class="alert alert-danger shadow-sm border-danger" role="alert">
+      <div class="d-flex align-items-start gap-2">
+        <i class="bi bi-exclamation-octagon-fill fs-5 mt-1"></i>
+        <div>
+          <div class="fw-bold">Atenção: A coordenação zerou a sua avaliação anterior nos seguintes projetos:</div>
+          <ul class="mb-1 mt-1 small">
+            <?php foreach ($projetosResetadosLista as $pRes): ?>
+              <li><strong><?= e($pRes['titulo']) ?></strong> (<?= e($pRes['equipe']) ?>)</li>
+            <?php endforeach; ?>
+          </ul>
+          <div class="small">Por favor, abra o(s) projeto(s) marcado(s) como <strong>Reavaliação Solicitada</strong> e envie as notas novamente.</div>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
+
   <!-- Resumo da Banca -->
   <div class="row g-2 g-md-3 mb-4">
     <div class="col-4">
@@ -346,7 +419,7 @@ asort($cursosBanca);
           <div class="col-12 col-md-4">
             <div class="input-group input-group-sm">
               <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-              <input type="search" id="filtroTextoAvaliador" class="form-control" placeholder="Buscar equipe ou título...">
+              <input type="search" id="filtroTextoAvaliador" class="form-control" placeholder="Buscar título ou alunos...">
             </div>
           </div>
         </div>
@@ -360,16 +433,18 @@ asort($cursosBanca);
           $pid             = (int) $proj['id'];
           $cid             = (int) ($proj['curso_id'] ?? 0);
           $jaAvaliado      = isset($mediasPorProjeto[$pid]);
+          $foiResetado     = !$jaAvaliado && !empty($projetosResetadosMap[$pid]);
           $statusKey       = $jaAvaliado ? 'avaliado' : 'pendente';
+          $classeCard      = $jaAvaliado ? 'avaliado' : ($foiResetado ? 'reavaliar' : 'pendente');
           $notasJson       = json_encode($notasSalvasPorProjeto[$pid] ?? new stdClass(), JSON_UNESCAPED_UNICODE);
           $comentarioSalvo = $comentarioPorProjeto[$pid] ?? '';
-          $buscaTexto      = $proj['equipe'] . ' ' . $proj['titulo'] . ' ' . $proj['curso_nome'];
+          $buscaTexto      = $proj['titulo'] . ' ' . $proj['equipe'] . ' ' . $proj['curso_nome'];
         ?>
         <div class="col-12 col-md-6 item-projeto-banca"
              data-status="<?= $statusKey ?>"
              data-curso-id="<?= $cid ?>"
              data-busca="<?= e($buscaTexto) ?>">
-          <div class="card border-0 shadow-sm h-100 card-projeto <?= $statusKey ?>">
+          <div class="card border-0 shadow-sm h-100 card-projeto <?= $classeCard ?>">
             <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
               <div>
                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
@@ -378,6 +453,10 @@ asort($cursosBanca);
                     <span class="badge bg-success">
                       <i class="bi bi-check-circle-fill me-1"></i>Média: <?= number_format($mediasPorProjeto[$pid], 2, ',', '.') ?>
                     </span>
+                  <?php elseif ($foiResetado): ?>
+                    <span class="badge bg-danger">
+                      <i class="bi bi-arrow-repeat me-1"></i>Reavaliação Solicitada
+                    </span>
                   <?php else: ?>
                     <span class="badge bg-warning text-dark">
                       <i class="bi bi-hourglass-split me-1"></i>Pendente
@@ -385,22 +464,25 @@ asort($cursosBanca);
                   <?php endif; ?>
                 </div>
 
-                <h2 class="h6 fw-bold text-dark mb-1 text-break"><?= e($proj['equipe']) ?></h2>
-                <p class="small text-muted mb-3 text-break"><?= e($proj['titulo']) ?></p>
+                <!-- Título em negrito e nome dos alunos/equipe logo abaixo -->
+                <h2 class="h6 fw-bold text-dark mb-1 text-break"><?= e($proj['titulo']) ?></h2>
+                <p class="small text-muted mb-3 text-break">
+                  <i class="bi bi-people me-1"></i><?= e($proj['equipe']) ?>
+                </p>
               </div>
 
               <button type="button"
-                      class="btn <?= $jaAvaliado ? 'btn-outline-success' : 'btn-primary' ?> btn-sm fw-semibold w-100 btn-abrir-avaliacao"
+                      class="btn <?= $jaAvaliado ? 'btn-outline-success' : ($foiResetado ? 'btn-danger' : 'btn-primary') ?> btn-sm fw-semibold w-100 btn-abrir-avaliacao"
                       data-bs-toggle="modal"
                       data-bs-target="#modalAvaliarProjeto"
                       data-projeto-id="<?= $pid ?>"
-                      data-equipe="<?= e($proj['equipe']) ?>"
                       data-titulo="<?= e($proj['titulo']) ?>"
+                      data-equipe="<?= e($proj['equipe']) ?>"
                       data-curso="<?= e($proj['curso_nome']) ?>"
                       data-notas="<?= e($notasJson) ?>"
                       data-comentario="<?= e($comentarioSalvo) ?>">
                 <i class="bi <?= $jaAvaliado ? 'bi-pencil-square' : 'bi-clipboard2-check' ?> me-1"></i>
-                <?= $jaAvaliado ? 'Revisar / Editar Avaliação' : 'Avaliar Projeto' ?>
+                <?= $jaAvaliado ? 'Revisar / Editar Avaliação' : ($foiResetado ? 'Reavaliar Projeto Agora' : 'Avaliar Projeto') ?>
               </button>
             </div>
           </div>
@@ -419,21 +501,24 @@ asort($cursosBanca);
 <!-- MODAL DE AVALIAÇÃO COM ETAPA DE REVISÃO -->
 <div class="modal fade" id="modalAvaliarProjeto" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-    <form method="POST" id="formAvaliacaoProjeto" class="modal-content border-0 shadow-lg">
+    <form method="POST" action="avaliador.php?ano=<?= (int) $anoSelecionado ?>" id="formAvaliacaoProjeto" class="modal-content border-0 shadow-lg">
       <?= campoCsrf() ?>
       <input type="hidden" name="acao" value="confirmar_avaliacao">
+      <input type="hidden" name="ano" value="<?= (int) $anoSelecionado ?>">
       <input type="hidden" name="projeto_id" id="modalAvalProjetoId">
 
       <div class="modal-header bg-dark text-white">
         <div>
           <span class="badge bg-primary mb-1" id="modalAvalCurso"></span>
-          <h3 class="modal-title h6 fw-bold mb-0" id="modalAvalEquipe"></h3>
+          <h3 class="modal-title h6 fw-bold mb-0" id="modalAvalTitulo"></h3>
         </div>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
       </div>
 
       <div class="modal-body p-3 p-md-4">
-        <p class="small text-muted mb-3 pb-2 border-bottom" id="modalAvalTitulo"></p>
+        <p class="small text-muted mb-3 pb-2 border-bottom">
+          <i class="bi bi-people me-1"></i><span id="modalAvalEquipe"></span>
+        </p>
 
         <?php if (empty($criterios)): ?>
           <div class="alert alert-warning small mb-0">
@@ -573,7 +658,6 @@ asort($cursosBanca);
     return (str || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   }
 
-  // Filtros dos cards da banca
   const filtroStatus = document.getElementById('filtroStatusAvaliador');
   const filtroCurso  = document.getElementById('filtroCursoAvaliador');
   const filtroTexto  = document.getElementById('filtroTextoAvaliador');
@@ -602,7 +686,6 @@ asort($cursosBanca);
   filtroCurso?.addEventListener('change', filtrarCardsBanca);
   filtroTexto?.addEventListener('input', filtrarCardsBanca);
 
-  // Lógica do Modal de Avaliação (Média Aritmética Simples)
   const caixasCriterios = Array.from(document.querySelectorAll('.criterio-box'));
   const displayMedia    = document.getElementById('displayMediaParcial');
   const etapaLancamento = document.getElementById('etapaLancamentoNotas');
@@ -663,8 +746,8 @@ asort($cursosBanca);
     btn.addEventListener('click', () => {
       mostrarEtapaLancamento();
       document.getElementById('modalAvalProjetoId').value = btn.dataset.projetoId || '';
-      document.getElementById('modalAvalEquipe').textContent = btn.dataset.equipe || '';
       document.getElementById('modalAvalTitulo').textContent = btn.dataset.titulo || '';
+      document.getElementById('modalAvalEquipe').textContent = btn.dataset.equipe || '';
       document.getElementById('modalAvalCurso').textContent = btn.dataset.curso || '';
       if (inputComentario) {
         inputComentario.value = btn.dataset.comentario || '';
@@ -752,7 +835,6 @@ asort($cursosBanca);
 
   btnVoltar?.addEventListener('click', mostrarEtapaLancamento);
 
-  // Previne duplo clique acidental ao confirmar
   document.getElementById('formAvaliacaoProjeto')?.addEventListener('submit', () => {
     if (btnConfirmar) {
       btnConfirmar.disabled = true;

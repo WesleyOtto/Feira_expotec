@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Tempo de geração: 07/12/2026 às 16:55
+-- Tempo de geração: 07/12/2026 às 22:50
 -- Versão do servidor: 10.11.19-MariaDB
 -- Versão do PHP: 8.5.13
 
@@ -49,6 +49,27 @@ CREATE TABLE `avaliacoes_enviadas` (
   `projeto_id` int(11) NOT NULL,
   `enviado_em` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `avaliacoes_resetadas`
+--
+
+CREATE TABLE `avaliacoes_resetadas` (
+  `id` int(11) NOT NULL,
+  `projeto_id` int(11) NOT NULL,
+  `usuario_avaliador` varchar(100) NOT NULL,
+  `criado_em` timestamp NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Despejando dados para a tabela `avaliacoes_resetadas`
+--
+
+INSERT INTO `avaliacoes_resetadas` (`id`, `projeto_id`, `usuario_avaliador`, `criado_em`) VALUES
+(25, 30, 'teste', '2026-12-07 21:48:21'),
+(26, 30, 'teste2', '2026-12-07 21:48:32');
 
 -- --------------------------------------------------------
 
@@ -169,7 +190,8 @@ ALTER TABLE `avaliacoes`
   ADD UNIQUE KEY `uq_avaliacao` (`usuario_avaliador`,`projeto_id`,`criterio_id`),
   ADD UNIQUE KEY `uk_avaliacao_unica` (`projeto_id`,`usuario_avaliador`,`criterio_id`),
   ADD KEY `fk_av_projeto` (`projeto_id`),
-  ADD KEY `fk_av_criterio` (`criterio_id`);
+  ADD KEY `fk_av_criterio` (`criterio_id`),
+  ADD KEY `idx_aval_proj_user` (`projeto_id`,`usuario_avaliador`);
 
 --
 -- Índices de tabela `avaliacoes_enviadas`
@@ -179,12 +201,20 @@ ALTER TABLE `avaliacoes_enviadas`
   ADD UNIQUE KEY `uq_avaliador_projeto` (`usuario_avaliador`,`projeto_id`);
 
 --
+-- Índices de tabela `avaliacoes_resetadas`
+--
+ALTER TABLE `avaliacoes_resetadas`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uk_reset_proj_user` (`projeto_id`,`usuario_avaliador`);
+
+--
 -- Índices de tabela `avaliador_projetos`
 --
 ALTER TABLE `avaliador_projetos`
   ADD PRIMARY KEY (`usuario_avaliador`,`projeto_id`),
   ADD UNIQUE KEY `uk_avaliador_projeto` (`usuario_avaliador`,`projeto_id`),
-  ADD KEY `fk_ap_projeto` (`projeto_id`);
+  ADD KEY `fk_ap_projeto` (`projeto_id`),
+  ADD KEY `idx_ap_user_proj` (`usuario_avaliador`,`projeto_id`);
 
 --
 -- Índices de tabela `criterios`
@@ -212,7 +242,8 @@ ALTER TABLE `projetos`
   ADD PRIMARY KEY (`id`),
   ADD KEY `fk_projetos_curso` (`curso_id`),
   ADD KEY `idx_projetos_ano` (`ano`),
-  ADD KEY `idx_projetos_ano_curso` (`ano`,`curso_id`);
+  ADD KEY `idx_projetos_ano_curso` (`ano`,`curso_id`),
+  ADD KEY `idx_proj_ano_curso` (`ano`,`curso_id`);
 
 --
 -- AUTO_INCREMENT para tabelas despejadas
@@ -222,13 +253,19 @@ ALTER TABLE `projetos`
 -- AUTO_INCREMENT de tabela `avaliacoes`
 --
 ALTER TABLE `avaliacoes`
-  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=74;
+  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=490;
 
 --
 -- AUTO_INCREMENT de tabela `avaliacoes_enviadas`
 --
 ALTER TABLE `avaliacoes_enviadas`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+
+--
+-- AUTO_INCREMENT de tabela `avaliacoes_resetadas`
+--
+ALTER TABLE `avaliacoes_resetadas`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=27;
 
 --
 -- AUTO_INCREMENT de tabela `criterios`
@@ -246,7 +283,7 @@ ALTER TABLE `cursos`
 -- AUTO_INCREMENT de tabela `projetos`
 --
 ALTER TABLE `projetos`
-  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=29;
+  MODIFY `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=33;
 
 --
 -- Restrições para tabelas despejadas
